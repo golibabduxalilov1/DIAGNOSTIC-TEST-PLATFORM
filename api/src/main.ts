@@ -186,7 +186,8 @@ async function bootstrap() {
           "bot.settings",
           "bot.connection",
         );
-        return await telegram.dashboard(admin.permissions);
+        const view = typeof req.query.view === "string" ? req.query.view : undefined;
+        return await telegram.dashboard(admin.permissions, view);
       }
       @Put("admin/telegram/connection") async botConnection(
         @Req() req: Request,
@@ -212,10 +213,29 @@ async function bootstrap() {
         await auth(req, "bot.settings");
         return botAction(async () => await telegram.saveSettings(body));
       }
+      @Get("admin/telegram/settings/pdf") async botPdfRead(@Req() req: Request, @Res() res: Response) {
+        await auth(req, "bot.settings");
+        const file = await botAction(() => telegram.pdfDocument().then(response => readLimitedFile(response, 20 * 1024 * 1024)));
+        if (file.mime !== "application/pdf") fail(400, "Yuklangan fayl PDF emas.");
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", 'inline; filename="kundalik.pdf"');
+        res.setHeader("Cache-Control", "private, no-store");
+        res.send(file.bytes);
+      }
       @Get("admin/telegram/profile") async botProfile(@Req() req: Request) {
         await auth(req, "bot.settings");
         throttle(req, 20, "bot-profile-read");
         return botAction(() => telegram.profile());
+      }
+      @Get("admin/telegram/profile/photo") async botProfilePhotoRead(@Req() req: Request, @Res() res: Response) {
+        await auth(req, "bot.settings");
+        const file = await botAction(() => telegram.profilePhoto().then(readLimitedFile));
+        if (file.mime !== "image/jpeg" && file.mime !== "image/png")
+          fail(400, "Bot profil rasmi noto‘g‘ri formatda.");
+        res.setHeader("Content-Type", file.mime);
+        res.setHeader("Content-Disposition", "inline");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.send(file.bytes);
       }
       @Put("admin/telegram/profile") async botProfileSave(@Req() req: Request, @Body() body: any) {
         origin(req);

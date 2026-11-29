@@ -15,7 +15,7 @@ export default function BotSalesSettings({tab,settings,busy,onChange,onSave}:{
    <h2>PDF kundalik</h2>
    <p className="hint">Narx 0 bo‘lsa PDF savdosi yopiq. Savdo uchun PDF fayli botga yuklangan bo‘lishi kerak.</p>
    <label>PDF kundalik narxi (so‘m)<input type="number" min="0" max="1000000000" value={settings.pdfPrice} onChange={e=>onChange({...settings,pdfPrice:Number(e.target.value)})}/></label>
-   <p className="muted">PDF fayli: <strong>{settings.pdfFileId?'Yuklangan':'Yuklanmagan'}</strong></p>
+   <p className="muted">PDF fayli: <strong>{settings.pdfFileId?'Yuklangan':'Yuklanmagan'}</strong>{settings.pdfFileId&&<> · <a href="/api/admin/telegram/settings/pdf" target="_blank" rel="noopener noreferrer">Joriy PDFni ko‘rish ↗</a></>}</p>
    <button className="save-button" disabled={busy} onClick={()=>onSave(['pdfPrice'],'PDF kundalik narxi saqlandi.')}>PDF narxini saqlash</button>
    <div className="note bot-help"><strong>PDF faylini yuklash</strong><p>Telegram admin hisobidan botga /pdf yuboring va kundalik PDF faylini document sifatida jo‘nating. To‘lov cheki tasdiqlangach, bot PDFni xaridorga avtomatik yuboradi.</p></div>
   </>}

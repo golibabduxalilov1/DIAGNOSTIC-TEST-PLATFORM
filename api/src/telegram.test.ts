@@ -707,6 +707,15 @@ test("unified account permissions restrict bot commands and redact dashboard sec
     [],
   );
   assert.equal((await bot.dashboard(["bot.users"])).users.length, 1);
+  await db.prepare("INSERT INTO tg_orders(id,user_id,kind,amount,status,created) VALUES('scoped-order',2,'pdf',100,'pending','2026-01-01')").run();
+  await db.prepare("INSERT INTO tg_broadcasts(id,text,kind,created) VALUES('scoped-broadcast','Hello','text','2026-01-01')").run();
+  const usersView = await bot.dashboard(["bot.users", "bot.orders", "bot.broadcasts"], "users");
+  assert.equal(usersView.users.length, 1);
+  assert.deepEqual(usersView.orders, []);
+  assert.deepEqual(usersView.broadcasts, []);
+  assert.equal(usersView.totals.users, 1);
+  assert.equal(usersView.totals.orders, 1);
+  assert.equal(usersView.totals.pending, 1);
 });
 
 test("concurrent approvals enqueue a single PDF and duplicate concurrent updates are ignored", async () => {

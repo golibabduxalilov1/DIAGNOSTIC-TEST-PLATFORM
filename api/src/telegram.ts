@@ -198,17 +198,41 @@ export class TelegramService {
       ...JSON.parse((await this.meta("settings")) || "{}"),
     };
   }
+  async pdfDocument() {
+    this.requireBot();
+    const fileId = (await this.settings()).pdfFileId;
+    if (!fileId) throw new InputError("PDF kundalik yuklanmagan.");
+    const file = await this.transport("getFile", { file_id: fileId });
+    if (!file.file_path) throw new InputError("PDF kundalikni ochib bo‘lmadi.");
+    return fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, {
+      signal: AbortSignal.timeout(30000), redirect: "error",
+    });
+  }
   private requireBot() {
     if (!this.token) throw new InputError("Avval botni serverda ulang.");
   }
   async profile() {
     this.requireBot();
-    const [name, description, short] = await Promise.all([
+    const [name, description, short, me] = await Promise.all([
       this.transport("getMyName", {}),
       this.transport("getMyDescription", {}),
       this.transport("getMyShortDescription", {}),
+      this.transport("getMe", {}),
     ]);
-    return { name: name.name, description: description.description, shortDescription: short.short_description };
+    const photos = await this.transport("getUserProfilePhotos", { user_id: me.id, limit: 1 });
+    return { name: name.name || "", description: description.description || "", shortDescription: short.short_description || "", hasPhoto: !!photos.photos?.[0]?.length };
+  }
+  async profilePhoto() {
+    this.requireBot();
+    const me = await this.transport("getMe", {});
+    const photos = await this.transport("getUserProfilePhotos", { user_id: me.id, limit: 1 });
+    const photo = photos.photos?.[0]?.at(-1);
+    if (!photo?.file_id) throw new InputError("Bot profil rasmi topilmadi.");
+    const file = await this.transport("getFile", { file_id: photo.file_id });
+    if (!file.file_path) throw new InputError("Bot profil rasmini ochib bo‘lmadi.");
+    return fetch(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`, {
+      signal: AbortSignal.timeout(30000), redirect: "error",
+    });
   }
   async saveProfile(input: any) {
     this.requireBot();
@@ -1070,78 +1094,77 @@ export class TelegramService {
       return { total: users.length };
     });
   }
-  async dashboard(permissions?: Permission[]) {
+  async dashboard(permissions?: Permission[], view?: string) {
+    const can = (p: Permission) => !permissions || permissions.includes(p);
+    const requested = (name: string) => !view || view === name;
+    const showUsers = can("bot.users") && requested("users");
+    const showOrders = can("bot.orders") && requested("orders");
+    const showBroadcasts = can("bot.broadcasts") && requested("broadcasts");
+    const showJobs = !view || view === "orders" || view === "broadcasts" || view === "connection";
+    const [connection, settings, users, orders, broadcasts, jobs, userCount, orderCount, pendingCount] = await Promise.all([
+      can("bot.connection") ? this.connection() : Promise.resolve({ adminIds: [], siteUrl: "", tokenConfigured: !!this.token }),
+      can("bot.settings") ? this.settings() : Promise.resolve({ ...defaults }),
+      showUsers ? this.db.prepare(
+        "SELECT u.id,u.name,u.username,u.phone,u.active,u.created,(SELECT r.score FROM results r JOIN tg_claims c ON c.result_id=r.id WHERE c.user_id=u.id ORDER BY r.created DESC LIMIT 1) score,(SELECT r.category FROM results r JOIN tg_claims c ON c.result_id=r.id WHERE c.user_id=u.id ORDER BY r.created DESC LIMIT 1) category FROM tg_users u ORDER BY u.created DESC LIMIT 300",
+      ).all() : Promise.resolve([]),
+      showOrders ? this.db.prepare(
+        "SELECT o.*,u.name,u.phone,(SELECT status FROM tg_outbox q WHERE q.order_id=o.id ORDER BY q.id DESC LIMIT 1) delivery_status FROM tg_orders o JOIN tg_users u ON u.id=o.user_id ORDER BY o.created DESC LIMIT 300",
+      ).all() : Promise.resolve([]),
+      showBroadcasts ? this.db.prepare(
+        "SELECT b.*,EXISTS(SELECT 1 FROM tg_broadcast_media m WHERE m.broadcast_id=b.id) \"hasMedia\",(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id) total,(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id AND q.status='sent') sent,(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id AND q.status='failed') failed FROM tg_broadcasts b ORDER BY b.created DESC LIMIT 50",
+      ).all() : Promise.resolve([]),
+      showJobs ? this.db.prepare(
+        "SELECT id,chat_id,method,status,attempts,error,order_id,broadcast_id FROM tg_outbox WHERE status='failed' ORDER BY id DESC LIMIT 50",
+      ).all() : Promise.resolve([]),
+      can("bot.users") ? this.db.prepare("SELECT COUNT(*) n FROM tg_users").get() : Promise.resolve({ n: 0 }),
+      can("bot.orders") ? this.db.prepare("SELECT COUNT(*) n FROM tg_orders").get() : Promise.resolve({ n: 0 }),
+      can("bot.orders") ? this.db.prepare("SELECT COUNT(*) n FROM tg_orders WHERE status='pending'").get() : Promise.resolve({ n: 0 }),
+    ]);
+    const visibleJobs = (jobs as any[]).filter(j =>
+      j.broadcast_id ? can("bot.broadcasts") && requested("broadcasts")
+        : j.order_id ? can("bot.orders") && requested("orders")
+          : can("bot.connection") && requested("connection"),
+    );
     const data = {
       status: {
         configured: !!this.token,
         running: this.running,
         username: this.username,
-        adminCount: (await this.ids()).length,
+        adminCount: can("bot.connection") ? connection.adminIds.length : (await this.ids()).length,
         lastError: this.lastError,
       },
-      connection: await this.connection(),
-      settings: await this.settings(),
-      users: await this.db
-        .prepare(
-          "SELECT u.id,u.name,u.username,u.phone,u.active,u.created,(SELECT r.score FROM results r JOIN tg_claims c ON c.result_id=r.id WHERE c.user_id=u.id ORDER BY r.created DESC LIMIT 1) score,(SELECT r.category FROM results r JOIN tg_claims c ON c.result_id=r.id WHERE c.user_id=u.id ORDER BY r.created DESC LIMIT 1) category FROM tg_users u ORDER BY u.created DESC LIMIT 300",
-        )
-        .all(),
-      orders: await this.db
-        .prepare(
-          "SELECT o.*,u.name,u.phone,(SELECT status FROM tg_outbox q WHERE q.order_id=o.id ORDER BY q.id DESC LIMIT 1) delivery_status FROM tg_orders o JOIN tg_users u ON u.id=o.user_id ORDER BY o.created DESC LIMIT 300",
-        )
-        .all(),
-      broadcasts: await this.db
-        .prepare(
-          "SELECT b.*,EXISTS(SELECT 1 FROM tg_broadcast_media m WHERE m.broadcast_id=b.id) \"hasMedia\",(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id) total,(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id AND q.status='sent') sent,(SELECT COUNT(*) FROM tg_outbox q WHERE q.broadcast_id=b.id AND q.status='failed') failed FROM tg_broadcasts b ORDER BY b.created DESC LIMIT 50",
-        )
-        .all(),
-      jobs: await this.db
-        .prepare(
-          "SELECT id,chat_id,method,status,attempts,error,order_id FROM tg_outbox WHERE status='failed' ORDER BY id DESC LIMIT 50",
-        )
-        .all(),
+      connection,
+      settings,
+      users,
+      orders,
+      broadcasts,
+      jobs: visibleJobs,
       totals: {
-        users: (
-          (await this.db
-            .prepare("SELECT COUNT(*) n FROM tg_users")
-            .get()) as any
-        ).n,
-        orders: (
-          (await this.db
-            .prepare("SELECT COUNT(*) n FROM tg_orders")
-            .get()) as any
-        ).n,
+        users: (userCount as any).n,
+        orders: (orderCount as any).n,
+        pending: (pendingCount as any).n,
       },
     };
     if (!permissions) return data;
-    const can = (p: Permission) => permissions.includes(p);
+    const permitted = (p: Permission) => permissions.includes(p);
     return {
       ...data,
-      connection: can("bot.connection")
+      connection: permitted("bot.connection")
         ? data.connection
         : {
             adminIds: [],
             siteUrl: "",
             tokenConfigured: data.status.configured,
           },
-      settings: can("bot.settings") ? data.settings : { ...defaults },
-      users: can("bot.users") ? data.users : [],
-      orders: can("bot.orders") ? data.orders : [],
-      broadcasts: can("bot.broadcasts") ? data.broadcasts : [],
-      jobs: (
-        await Promise.all(
-          data.jobs.map(async (j) => ({
-            job: j,
-            allowed: can(await this.jobPermission(Number(j.id))),
-          })),
-        )
-      )
-        .filter((j) => j.allowed)
-        .map((j) => j.job),
+      settings: permitted("bot.settings") ? data.settings : { ...defaults },
+      users: permitted("bot.users") ? data.users : [],
+      orders: permitted("bot.orders") ? data.orders : [],
+      broadcasts: permitted("bot.broadcasts") ? data.broadcasts : [],
+      jobs: data.jobs,
       totals: {
-        users: can("bot.users") ? data.totals.users : 0,
-        orders: can("bot.orders") ? data.totals.orders : 0,
+        users: permitted("bot.users") ? data.totals.users : 0,
+        orders: permitted("bot.orders") ? data.totals.orders : 0,
+        pending: permitted("bot.orders") ? data.totals.pending : 0,
       },
     };
   }
