@@ -50,6 +50,7 @@ async function setup() {
   const db = await testDatabase();
 
   const sent: { method: string; payload: any }[] = [];
+  let nextSentMessage = 100;
   const bot = await TelegramService.create(
     db,
     "test-token",
@@ -57,7 +58,7 @@ async function setup() {
     "https://stepone.example",
     async (method, payload) => {
       sent.push({ method, payload });
-      return {};
+      return { message_id: ++nextSentMessage };
     },
   );
   let next = 1;
@@ -281,6 +282,30 @@ test("open orders can be resumed or cancelled, and rejected receipts never deliv
     0,
   );
 });
+test("switching diary type replaces an unpaid order with the selected type", async () => {
+  const { db, message, register, configure, order } = await setup();
+  await configure();
+  await register(2);
+  const pdf = await order(2);
+  const physical = await order(2, "physical");
+  assert.notEqual(physical.id, pdf.id);
+  assert.equal(physical.kind, "physical");
+  assert.equal(physical.amount, 120000);
+  assert.equal(physical.status, "address");
+  assert.equal((await db.prepare("SELECT status FROM tg_orders WHERE id=$1").get(pdf.id)).status, "cancelled");
+  let last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 ORDER BY id DESC LIMIT 1").get()).payload);
+  assert.match(last.text, /Bosma kundalik: 120\s?000 so‘m/);
+  await message(2, { text: "Toshkent, Test street 10. User Two" });
+  const newPdf = await order(2);
+  assert.notEqual(newPdf.id, physical.id);
+  assert.equal(newPdf.kind, "pdf");
+  assert.equal(newPdf.amount, 25000);
+  assert.equal((await db.prepare("SELECT status FROM tg_orders WHERE id=$1").get(physical.id)).status, "cancelled");
+  last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 ORDER BY id DESC LIMIT 1").get()).payload);
+  assert.match(last.text, /PDF kundalik: 25\s?000 so‘m/);
+  assert.ok(last.text.includes(`Buyurtma #${newPdf.id}`));
+  await db.close();
+});
 test("admin status changes appear in the bot and deletion removes the order and queued PDF", async () => {
   const { db, bot, message, register, configure, order } = await setup();
   await configure();
@@ -304,6 +329,57 @@ test("admin status changes appear in the bot and deletion removes the order and 
   await message(2, { text: "📦 Buyurtmalarim" });
   last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 AND method='sendMessage' ORDER BY id DESC LIMIT 1").get()).payload);
   assert.equal(last.text, "Hali buyurtma yo‘q.");
+});
+test("cancelling or deleting a delivered PDF order removes its Telegram document", async () => {
+  const { db, bot, message, register, configure, order, sent } = await setup();
+  await configure();
+  await register(2);
+  const first = await order(2);
+  await message(2, { photo: [{ file_id: "receipt-1" }] });
+  await bot.review(first.id, "approve", "");
+  while (await bot.deliverOne()) {}
+  const delivered = await db.prepare("SELECT message_id FROM tg_outbox WHERE order_id=$1 AND method='sendDocument'").get(first.id) as any;
+  assert.ok(delivered.message_id);
+  await bot.setOrderStatus(first.id, "cancelled");
+  await bot.deliverOne();
+  assert.ok(sent.some(s => s.method === "deleteMessage" && s.payload.chat_id === 2 && s.payload.message_id === delivered.message_id));
+
+  const second = await order(2);
+  await message(2, { photo: [{ file_id: "receipt-2" }] });
+  await bot.review(second.id, "approve", "");
+  while (await bot.deliverOne()) {}
+  const secondMessage = await db.prepare("SELECT message_id FROM tg_outbox WHERE order_id=$1 AND method='sendDocument'").get(second.id) as any;
+  await bot.deleteOrder(second.id);
+  await bot.deliverOne();
+  assert.ok(sent.some(s => s.method === "deleteMessage" && s.payload.chat_id === 2 && s.payload.message_id === secondMessage.message_id));
+  await db.close();
+});
+test("cancelling while Telegram sends a PDF still queues its deletion", async () => {
+  const { db, message, register, configure, order } = await setup();
+  await configure();
+  await register(2);
+  const o = await order(2);
+  await message(2, { photo: [{ file_id: "receipt" }] });
+  let release!: (result: { message_id: number }) => void;
+  let started!: () => void;
+  const sending = new Promise<void>(resolve => { started = resolve; });
+  const result = new Promise<{ message_id: number }>(resolve => { release = resolve; });
+  const sent: { method: string; payload: any }[] = [];
+  const bot = await TelegramService.create(db, "test-token", [1], "https://stepone.example", async (method, payload) => {
+    sent.push({ method, payload });
+    if (method === "sendDocument") { started(); return result; }
+    return { message_id: 200 };
+  });
+  await bot.review(o.id, "approve", "");
+  await db.prepare("DELETE FROM tg_outbox WHERE method<>'sendDocument'").run();
+  const delivery = bot.deliverOne();
+  await sending;
+  await bot.setOrderStatus(o.id, "cancelled");
+  release({ message_id: 201 });
+  await delivery;
+  await bot.deliverOne();
+  assert.ok(sent.some(s => s.method === "deleteMessage" && s.payload.message_id === 201));
+  await db.close();
 });
 test("only Telegram admins can upload PDF or stage a media broadcast; drafts never send until confirmed", async () => {
   const { db, bot, message, register, configure } = await setup();

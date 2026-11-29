@@ -292,6 +292,19 @@ export class TelegramService {
       ...(reply_markup ? { reply_markup } : {}),
     });
   }
+  private async retractOrderPdf(id: string, chatId: number) {
+    const sent = (await this.db.prepare(
+      "SELECT message_id FROM tg_outbox WHERE order_id=$1 AND method='sendDocument' AND status='sent' AND message_id IS NOT NULL",
+    ).all(id)) as { message_id: number }[];
+    for (const { message_id } of sent)
+      await this.queue(chatId, "deleteMessage", { message_id });
+    await this.db.prepare(
+      "DELETE FROM tg_outbox WHERE order_id=$1 AND method='sendDocument' AND status IN ('pending','failed')",
+    ).run(id);
+    await this.db.prepare(
+      "UPDATE tg_outbox SET message_id=NULL WHERE order_id=$1 AND method='sendDocument' AND status='sent'",
+    ).run(id);
+  }
   private async menu(id: number, text = "Bo‘limni tanlang:") {
     await this.say(id, text, {
       keyboard: [
@@ -793,17 +806,24 @@ export class TelegramService {
         );
         return;
       }
-      await this.state(
-        user.id,
-        (open.status === "address" ? "address:" : "receipt:") + open.id,
-      );
-      if (open.status === "address")
-        await this.say(
+      if (open.kind === kind) {
+        await this.state(
           user.id,
-          "Avval ochilgan buyurtma uchun ism-familiya, viloyat, tuman va to‘liq manzilni yuboring.",
+          (open.status === "address" ? "address:" : "receipt:") + open.id,
         );
-      else await this.payment(user.id, open.id);
-      return;
+        if (open.status === "address")
+          await this.say(
+            user.id,
+            "Avval ochilgan buyurtma uchun ism-familiya, viloyat, tuman va to‘liq manzilni yuboring.",
+          );
+        else await this.payment(user.id, open.id);
+        return;
+      }
+      await this.db
+        .prepare(
+          "UPDATE tg_orders SET status='cancelled' WHERE id=$1 AND user_id=$2 AND status IN ('address','awaiting_receipt')",
+        )
+        .run(open.id, user.id);
     }
     const id = randomBytes(5).toString("hex");
     await this.db
@@ -935,8 +955,7 @@ export class TelegramService {
         throw new InputError("Bosma buyurtma uchun yetkazish ma’lumotini kiriting.");
       await this.db.prepare("UPDATE tg_orders SET status=$1,tracking=$2,reviewed=$3 WHERE id=$4")
         .run(status, status === "shipped" ? note.trim() : o.tracking, new Date().toISOString(), id);
-      if (status !== "approved")
-        await this.db.prepare("DELETE FROM tg_outbox WHERE order_id=$1 AND method='sendDocument' AND status IN ('pending','failed')").run(id);
+      if (status !== "approved") await this.retractOrderPdf(id, o.user_id);
       await this.db.prepare("UPDATE tg_users SET state='' WHERE id=$1 AND state IN ($2,$3)")
         .run(o.user_id, "address:" + id, "receipt:" + id);
       if (status === "approved" && o.kind === "pdf") {
@@ -955,6 +974,7 @@ export class TelegramService {
     return this.atomic(async () => {
       const o = (await this.db.prepare("SELECT * FROM tg_orders WHERE id=$1 FOR UPDATE").get(id)) as Order | undefined;
       if (!o) throw new InputError("Buyurtma topilmadi.");
+      await this.retractOrderPdf(id, o.user_id);
       await this.db.prepare("DELETE FROM tg_outbox WHERE order_id=$1").run(id);
       await this.db.prepare("UPDATE tg_users SET state='' WHERE id=$1 AND state IN ($2,$3)")
         .run(o.user_id, "address:" + id, "receipt:" + id);
@@ -1268,9 +1288,17 @@ export class TelegramService {
               "UPDATE tg_broadcast_media SET file_id=$1 WHERE broadcast_id=$2",
             )
             .run(fileId, job.broadcast_id);
+        const messageId = Number.isSafeInteger(result?.message_id) ? result.message_id : null;
         await this.db
-          .prepare("UPDATE tg_outbox SET status='sent',error='' WHERE id=$1")
-          .run(job.id);
+          .prepare("UPDATE tg_outbox SET status='sent',error='',message_id=$1 WHERE id=$2")
+          .run(messageId, job.id);
+        if (job.order_id && job.method === "sendDocument" && messageId !== null) {
+          const order = await this.db.prepare("SELECT status FROM tg_orders WHERE id=$1 FOR UPDATE").get(job.order_id) as { status: string } | undefined;
+          if (order?.status !== "approved") {
+            await this.queue(job.chat_id, "deleteMessage", { message_id: messageId });
+            await this.db.prepare("UPDATE tg_outbox SET message_id=NULL WHERE id=$1").run(job.id);
+          }
+        }
       });
     } catch (e) {
       const err = e as TelegramError;

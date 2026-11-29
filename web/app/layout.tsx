@@ -1,5 +1,6 @@
 import './style.css';
 import './light.css';
+import './minimal.css';
 import {PreferencesProvider} from './preferences';
 import { connection } from 'next/server';
 export async function generateMetadata(){
