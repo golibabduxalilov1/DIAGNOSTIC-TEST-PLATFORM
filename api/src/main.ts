@@ -3,6 +3,7 @@ import { config as env } from "dotenv";
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Post,
   Put,
@@ -251,6 +252,26 @@ async function bootstrap() {
           async () => await telegram.review(id, body.action, body.note || ""),
         );
       }
+      @Put("admin/telegram/orders/:id/status") async botOrderStatus(
+        @Req() req: Request,
+        @Param("id") id: string,
+        @Body() body: any,
+      ) {
+        origin(req);
+        await auth(req, "bot.orders");
+        if (typeof body?.status !== "string" ||
+            (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 1500)))
+          fail(400, "Holat yoki izoh noto‘g‘ri.");
+        return botAction(() => telegram.setOrderStatus(id, body.status, body.note || ""));
+      }
+      @Delete("admin/telegram/orders/:id") async botOrderDelete(
+        @Req() req: Request,
+        @Param("id") id: string,
+      ) {
+        origin(req);
+        await auth(req, "bot.orders");
+        return botAction(() => telegram.deleteOrder(id));
+      }
       @Get("admin/telegram/orders/:id/receipt") async botReceipt(
         @Req() req: Request,
         @Param("id") id: string,
@@ -260,11 +281,11 @@ async function bootstrap() {
         try {
           const file = await readLimitedFile(await telegram.receipt(id));
           res.setHeader("Content-Type", file.mime);
-          res.setHeader("Content-Disposition", 'attachment; filename="receipt.' +
+          res.setHeader("Content-Disposition", 'inline; filename="receipt.' +
             ({ "application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg" }[file.mime]) + '"');
           res.send(file.bytes);
         } catch {
-          fail(400, "Chekni yuklab bo‘lmadi. Bot ulanishini tekshiring.");
+          fail(400, "Chekni ochib bo‘lmadi. Bot ulanishini tekshiring.");
         }
       }
       @Post("admin/telegram/broadcasts")

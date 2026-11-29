@@ -281,6 +281,30 @@ test("open orders can be resumed or cancelled, and rejected receipts never deliv
     0,
   );
 });
+test("admin status changes appear in the bot and deletion removes the order and queued PDF", async () => {
+  const { db, bot, message, register, configure, order } = await setup();
+  await configure();
+  await register(2);
+  const o = await order(2);
+  await assert.rejects(() => bot.setOrderStatus(o.id, "approved"));
+  await message(2, { photo: [{ file_id: "receipt" }] });
+  await bot.setOrderStatus(o.id, "approved");
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM tg_outbox WHERE order_id=$1 AND method='sendDocument'").get(o.id)).n, 1);
+  await message(2, { text: "📦 Buyurtmalarim" });
+  let last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 AND method='sendMessage' ORDER BY id DESC LIMIT 1").get()).payload);
+  assert.match(last.text, /Tasdiqlangan/);
+  await bot.setOrderStatus(o.id, "cancelled");
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM tg_outbox WHERE order_id=$1").get(o.id)).n, 0);
+  await message(2, { text: "📦 Buyurtmalarim" });
+  last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 AND method='sendMessage' ORDER BY id DESC LIMIT 1").get()).payload);
+  assert.match(last.text, /Bekor qilingan/);
+  await bot.deleteOrder(o.id);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM tg_orders WHERE id=$1").get(o.id)).n, 0);
+  await assert.rejects(() => bot.deleteOrder(o.id));
+  await message(2, { text: "📦 Buyurtmalarim" });
+  last = JSON.parse((await db.prepare("SELECT payload FROM tg_outbox WHERE chat_id=2 AND method='sendMessage' ORDER BY id DESC LIMIT 1").get()).payload);
+  assert.equal(last.text, "Hali buyurtma yo‘q.");
+});
 test("only Telegram admins can upload PDF or stage a media broadcast; drafts never send until confirmed", async () => {
   const { db, bot, message, register, configure } = await setup();
   await configure();

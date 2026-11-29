@@ -912,6 +912,57 @@ export class TelegramService {
       return { ok: true };
     });
   }
+  async setOrderStatus(id: string, status: string, note = "") {
+    return this.atomic(async () => {
+      const o = (await this.db.prepare("SELECT * FROM tg_orders WHERE id=$1 FOR UPDATE").get(id)) as Order | undefined;
+      if (!o) throw new InputError("Buyurtma topilmadi.");
+      const labels: Record<string, string> = {
+        address: "Manzil kutilmoqda", awaiting_receipt: "Chek kutilmoqda",
+        pending: "Tekshirilmoqda", approved: "Tasdiqlangan",
+        rejected: "Rad etilgan", shipped: "Jo‘natilgan", cancelled: "Bekor qilingan",
+      };
+      if (!Object.hasOwn(labels, status) || status === o.status)
+        throw new InputError("Yangi holatni tanlang.");
+      if (status === "address" && o.kind !== "physical")
+        throw new InputError("Manzil faqat bosma buyurtma uchun kerak.");
+      if (status === "awaiting_receipt" && o.kind === "physical" && !o.address)
+        throw new InputError("Avval yetkazish manzilini kiriting.");
+      if (["pending", "approved"].includes(status) && !o.receipt_file)
+        throw new InputError("Bu holat uchun to‘lov cheki kerak.");
+      if (status === "approved" && o.kind === "pdf" && !(await this.settings()).pdfFileId)
+        throw new InputError("Avval PDF faylini botga /pdf orqali yuklang.");
+      if (status === "shipped" && (o.kind !== "physical" || !note.trim()))
+        throw new InputError("Bosma buyurtma uchun yetkazish ma’lumotini kiriting.");
+      await this.db.prepare("UPDATE tg_orders SET status=$1,tracking=$2,reviewed=$3 WHERE id=$4")
+        .run(status, status === "shipped" ? note.trim() : o.tracking, new Date().toISOString(), id);
+      if (status !== "approved")
+        await this.db.prepare("DELETE FROM tg_outbox WHERE order_id=$1 AND method='sendDocument' AND status IN ('pending','failed')").run(id);
+      await this.db.prepare("UPDATE tg_users SET state='' WHERE id=$1 AND state IN ($2,$3)")
+        .run(o.user_id, "address:" + id, "receipt:" + id);
+      if (status === "approved" && o.kind === "pdf") {
+        const prior = await this.db.prepare("SELECT id FROM tg_outbox WHERE order_id=$1 AND method='sendDocument' LIMIT 1").get(id);
+        if (!prior)
+          await this.queue(o.user_id, "sendDocument", {
+            document: (await this.settings()).pdfFileId,
+            caption: `#${id} to‘lov tasdiqlandi. PDF kundaligingiz!`,
+          }, null, id);
+      }
+      await this.say(o.user_id, `#${id} buyurtma holati: ${labels[status]}${status === "shipped" ? "\nYetkazish: " + note.trim() : ""}${note.trim() && status !== "shipped" ? "\n" + note.trim() : ""}`);
+      return { ok: true };
+    });
+  }
+  async deleteOrder(id: string) {
+    return this.atomic(async () => {
+      const o = (await this.db.prepare("SELECT * FROM tg_orders WHERE id=$1 FOR UPDATE").get(id)) as Order | undefined;
+      if (!o) throw new InputError("Buyurtma topilmadi.");
+      await this.db.prepare("DELETE FROM tg_outbox WHERE order_id=$1").run(id);
+      await this.db.prepare("UPDATE tg_users SET state='' WHERE id=$1 AND state IN ($2,$3)")
+        .run(o.user_id, "address:" + id, "receipt:" + id);
+      await this.db.prepare("DELETE FROM tg_orders WHERE id=$1").run(id);
+      await this.say(o.user_id, `#${id} buyurtma o‘chirildi. U endi “Buyurtmalarim” ro‘yxatida ko‘rinmaydi.`);
+      return { ok: true };
+    });
+  }
   async createBroadcast(text: string, file?: BroadcastUpload, parseMode?: string) {
     const kind = file ? validateBroadcastMedia(file) : "text",
       limit = file ? 1024 : 4000;
@@ -1176,6 +1227,13 @@ export class TelegramService {
       )
       .get(Date.now())) as unknown as Job | undefined;
     if (!job) return false;
+    if (job.order_id && job.method === "sendDocument") {
+      const order = (await this.db.prepare("SELECT status FROM tg_orders WHERE id=$1").get(job.order_id)) as { status: string } | undefined;
+      if (order?.status !== "approved") {
+        await this.db.prepare("DELETE FROM tg_outbox WHERE id=$1").run(job.id);
+        return true;
+      }
+    }
     try {
       const payload = JSON.parse(job.payload),
         field =
