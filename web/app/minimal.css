@@ -136,37 +136,7 @@ th,td { padding: 11px 15px; }
   .bot-order:has(.bot-order-manage)>.bot-reject { grid-column: 1; grid-row: auto; justify-self: start; }
 }
 
-/* Minimal surfaces and a single, calm accent across both themes. */
-:root[data-theme=light] {
-  --bg: #f7f8f6;
-  --panel: #ffffff;
-  --surface: #fafbf9;
-  --field: #ffffff;
-  --soft: #f2f5f2;
-  --accent-soft: #eaf2ed;
-  --line: #dce4de;
-  --ink: #1e2d25;
-  --muted: #53665a;
-  --blue: #285e45;
-  --accent-hover: #1e4c37;
-  --accent-line: #bdd4c4;
-  --field-line: #b7c8bc;
-  --shadow: none;
-}
-:root[data-theme=dark] {
-  --bg: #111713;
-  --panel: #1b241e;
-  --surface: #161e19;
-  --field: #1b241e;
-  --soft: #253028;
-  --accent-soft: #293d30;
-  --line: #35453a;
-  --ink: #edf3ed;
-  --muted: #adbfaf;
-  --blue: #a8d8b4;
-  --green: #a8d8b4;
-  --shadow: none;
-}
+/* Shared surfaces use the active theme palette. */
 body,:is(.public-shell,.auth-shell) { background: var(--bg); color: var(--ink); }
 :root[data-theme=light] :is(.public-shell,.auth-shell) { background: var(--bg); }
 :is(.panel,.stats>div,.overview-welcome,.shortcut-card,.option,.permission-option,.preferences-card,.confirm-dialog,.receipt-dialog,.bot-order,.bot-connection) {
@@ -179,7 +149,7 @@ body,:is(.public-shell,.auth-shell) { background: var(--bg); color: var(--ink); 
 :root[data-theme=light] :is(.primary,.save-button,.confirm-primary) { background: var(--blue); border-color: var(--blue); box-shadow: none; }
 :root[data-theme=light] :is(.primary,.save-button,.confirm-primary):hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 :root[data-theme=dark] :is(.primary,.save-button,.confirm-primary) { background: var(--blue); border-color: var(--blue); color: var(--bg); }
-:root[data-theme=dark] :is(.primary,.save-button,.confirm-primary):hover:not(:disabled) { background: #c0e6c8; border-color: #c0e6c8; }
+:root[data-theme=dark] :is(.primary,.save-button,.confirm-primary):hover:not(:disabled) { background: var(--blue); border-color: var(--blue); filter: brightness(1.08); }
 :is(.tag,.score-badge,.bot-receipt,.sidebar nav button.active,.refined-shell .sidebar nav button.active,.bot-tabs button.active,.question-item.active,.option.selected) {
   background: var(--accent-soft); border-color: var(--accent-line, var(--line)); color: var(--blue);
 }
@@ -189,7 +159,7 @@ body,:is(.public-shell,.auth-shell) { background: var(--bg); color: var(--ink); 
 input,select,textarea { background: var(--field); color: var(--ink); border: 1px solid var(--field-line, var(--line)); }
 :root[data-theme=dark] :is(input,select,textarea) { border-color: var(--line); }
 :is(button,a,input,select,textarea,summary):focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-:root[data-theme=dark] :is(button,a,input,select,textarea,summary):focus-visible { outline-color: #c0e6c8; }
+:root[data-theme=dark] :is(button,a,input,select,textarea,summary):focus-visible { outline-color: var(--blue); }
 @media (prefers-reduced-motion: reduce) {
   .public-shell .question,.confirm-backdrop,.confirm-dialog { animation: none; }
 }
@@ -209,7 +179,8 @@ input,select,textarea { background: var(--field); color: var(--ink); border: 1px
 .orders-table .order-open:hover { background: var(--accent-soft); border-color: var(--accent-line, var(--line)); }
 .orders-table-section .empty { padding: 22px; margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-.order-drawer-backdrop { position: fixed; inset: 0; z-index: 90; background: #101a1480; display: flex; justify-content: flex-end; }
+.order-drawer-backdrop { position: fixed; inset: 0; z-index: 90; background: #0c101680; display: flex; justify-content: flex-end; }
+:root[data-theme=light] .order-drawer-backdrop { background: #1c294052; }
 .order-drawer { display: flex; flex-direction: column; width: min(480px, 100vw); height: 100dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); color: var(--ink); border-left: 1px solid var(--line); box-shadow: -12px 0 35px #0002; }
 .order-drawer-header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 24px 24px 17px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .order-drawer-header .eyebrow { margin-bottom: 8px; }

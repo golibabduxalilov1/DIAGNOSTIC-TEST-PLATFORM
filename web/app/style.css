@@ -135,8 +135,11 @@ input,select,textarea{min-width:0;max-width:100%}
  .overview-mark{flex-shrink:0;font-size:40px;letter-spacing:-3px;padding:0}
  .overview-welcome h2{line-height:1.5}
  .stats.overview-stats,.stats.bot-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .stats.bot-stats{grid-template-columns:minmax(0,1fr)}
  .stats>div{padding:14px}
  .stats strong{overflow-wrap:anywhere;font-size:24px}
+ .bot-sales-settings label,.bot-order-manage label{width:100%;min-width:0}
+ .bot-sales-settings input,.bot-sales-settings textarea,.bot-order-manage input,.bot-order-manage select{width:100%}
  .auth-preferences{padding:16px}
  .auth-shell .login{width:100%;padding:20px;margin:0 auto}
  .auth-eyebrow{margin-top:36px}
