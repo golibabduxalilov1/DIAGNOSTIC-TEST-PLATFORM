@@ -66,6 +66,7 @@ tbody tr:hover{background:var(--accent-soft)}
 
 /* The reference uses a persistent bottom navigation and stacked data on phones. */
 .admin-mobile-bottom{display:none}
+.mobile-section-overlay{display:none}
 .site-mobile-bottom{display:none}
 @media(max-width:1050px){
   .refined-shell .admin-content{max-width:100%;min-width:0}
@@ -76,6 +77,7 @@ tbody tr:hover{background:var(--accent-soft)}
 }
 @media(max-width:850px){
   .refined-shell{display:block}
+  .refined-shell .mobile-nav-toggle{display:none}
   .refined-shell .sidebar{position:relative;top:auto;bottom:auto;z-index:30;width:100%;height:auto;min-height:0;padding:12px 16px;background:var(--surface);border-right:0;border-bottom:1px solid var(--line)}
   .refined-shell .sidebar>.wordmark{font-size:18px}
   .refined-shell .admin-main{margin-left:0;width:100%;padding-bottom:calc(80px + env(safe-area-inset-bottom))}
@@ -88,6 +90,19 @@ tbody tr:hover{background:var(--accent-soft)}
   .admin-mobile-bottom button>small{font-size:10px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
   .admin-mobile-bottom button.active{background:transparent}
   .admin-mobile-bottom button.active>span{display:grid;place-items:center;width:40px;height:40px;margin:-8px 0 -2px;border-radius:50%;background:var(--accent-soft);color:var(--blue)}
+  .mobile-section-overlay{position:fixed;z-index:39;inset:0;display:block;background:#10182480}
+  .mobile-section-sheet{position:absolute;left:14px;right:14px;bottom:calc(78px + env(safe-area-inset-bottom));max-width:480px;max-height:min(65dvh,540px);margin-inline:auto;overflow:hidden;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:22px;box-shadow:0 22px 60px #0005;animation:mobile-sheet-in .2s ease-out}
+  .mobile-section-sheet-head{display:flex;align-items:center;justify-content:space-between;min-height:60px;padding:11px 18px 5px 20px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+  .mobile-section-sheet-head button{display:grid;place-items:center;width:34px;height:34px;border:0;background:transparent;color:var(--muted);font-size:25px;font-weight:300;line-height:1}
+  .mobile-section-list{overflow-y:auto;overscroll-behavior:contain;padding:4px 14px 18px}
+  .mobile-section-list>button{display:flex;align-items:center;gap:15px;width:100%;min-height:57px;padding:10px 12px;border:0;border-radius:12px;background:transparent;color:var(--ink);text-align:left;font-size:14px;font-weight:650}
+  .mobile-section-list>button:hover,.mobile-section-list>button.selected{background:var(--accent-soft);color:var(--blue)}
+  .mobile-section-icon{display:grid;place-items:center;flex:0 0 28px;color:var(--blue);font-size:22px;font-weight:500}
+  .mobile-section-chevron{margin-left:auto;color:var(--muted);font-size:25px;font-weight:300}
+  .mobile-section-profile{display:flex;align-items:center;gap:12px;padding:8px 12px 18px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .mobile-section-profile strong,.mobile-section-profile small{display:block}
+  .mobile-section-profile small{margin-top:4px;color:var(--muted);font-size:11px}
+  @keyframes mobile-sheet-in{from{opacity:0;transform:translateY(15px)}to{opacity:1;transform:translateY(0)}}
   .refined-shell .admin-header{gap:8px}
   .refined-shell .admin-header>div:last-child{margin-left:auto}
   .bot-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:3px}
@@ -95,6 +110,7 @@ tbody tr:hover{background:var(--accent-soft)}
   .settings-tabs{overflow-x:auto;scrollbar-width:thin}
   .save-dock{bottom:calc(78px + env(safe-area-inset-bottom))}
 }
+@media(prefers-reduced-motion:reduce){.mobile-section-sheet{animation:none}}
 @media(max-width:620px){
   .refined-shell .admin-content{padding:20px 14px 28px}
   .refined-shell .admin-header{padding:10px 14px;min-height:56px}
